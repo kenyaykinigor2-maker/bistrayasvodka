@@ -13,7 +13,8 @@ function Methodology() {
       <li><strong>Процент брака.</strong> Станки с подтверждённым заводским дефектом в выбранном периоде делятся на станки, отгруженные к концу этого периода. При выборе узла учитываются модели, в которых он есть. Повторные поломки одного станка считаются отдельно в таблице моделей.</li>
       <li><strong>Ремонт на станок.</strong> Гарантийные расходы по дате затрат делятся на число разных станков, по которым в этом периоде учтены расходы на завершённый гарантийный ремонт. Дата поломки этот показатель не ограничивает.</li>
       <li><strong>Среднее по заводам.</strong> Среднее арифметическое доступных показателей по заводам. Верхний выбор заводов не меняет базу сравнения. Остальные верхние фильтры применяются. При равном проценте брака места в ТОП‑15 определяются по названию завода. Сравнение проводится до округления.</li>
-      <li><strong>Расходы без узла.</strong> Сумма учитывается на уровне модели. При фильтрации по конкретному узлу учитываются расходы с явной привязкой к нему.</li>
+      <li><strong>Модели и узлы.</strong> Из верхних фильтров к блоку применяются только период поломок и период затрат. Направление и завод выбираются в самом блоке.</li>
+      <li><strong>Расходы без узла.</strong> Сумма учитывается на уровне модели. При выборе узла в верхнем фильтре сводные таблицы и отдельные записи учитывают расходы с явной привязкой к этому узлу.</li>
     </ul>
     <p>Перед подключением 1С нужно подтвердить признаки заводского дефекта и гарантии, даты начала и окончания гарантии, состав отгрузок, знаменатели и базу сравнения.</p>
   </details>;
@@ -26,6 +27,9 @@ function Dashboard({ data }: { data: DemoData }) {
   const detailHeading = useRef<HTMLHeadingElement>(null);
   const index = useMemo(() => createIndex(data), [data]);
   const scope = useMemo(() => selection(index, filters), [index, filters]);
+  const { failurePeriod, costPeriod } = filters;
+  const detailScope = useMemo(() => selection(index, { ...initialFilters(), failurePeriod, costPeriod }),
+    [index, failurePeriod, costPeriod]);
   const { average, highlighted } = useMemo(() => comparison(factoryRows(index,
     selection(index, { ...filters, factories: new Set() }))),
   [index, filters.costPeriod, filters.failurePeriod, filters.direction, filters.model, filters.node]);
@@ -36,13 +40,12 @@ function Dashboard({ data }: { data: DemoData }) {
   }));
   const factories = factoryRows(index, scope).map((row) => ({ ...row, highlighted: highlighted.has(row.id) }));
 
-  const modelDirections = new Set(scope.models.map((model) => model.directionId));
-  const detailDirection = directions.some((direction) => direction.id === detail.direction) ? detail.direction
-    : directions.find((direction) => modelDirections.has(direction.id))?.id ?? directions[0]?.id ?? '';
-  const detailFactoryIds = new Set(scope.models.filter((model) => model.directionId === detailDirection).map((model) => model.factoryId));
+  const detailDirection = detail.direction || data.directions[0]?.id || '';
+  const detailFactoryIds = new Set(detailScope.models.filter((model) => model.directionId === detailDirection).map((model) => model.factoryId));
   const detailFactories = data.factories.filter((factory) => detailFactoryIds.has(factory.id)).sort((a, b) => a.name.localeCompare(b.name, 'ru'));
   const detailFactory = detailFactoryIds.has(detail.factory) ? detail.factory : '';
-  const modelDetails = detailsFor(index, scope, detailDirection, detailFactory);
+  const modelDetails = useMemo(() => detailsFor(index, detailScope, detailDirection, detailFactory),
+    [index, detailScope, detailDirection, detailFactory]);
 
   const drill = (direction: string, factory: string) => {
     setDetail({ direction, factory });
@@ -51,10 +54,7 @@ function Dashboard({ data }: { data: DemoData }) {
   };
 
   return <>
-    <FilterBar data={data} filters={filters} setFilters={setFilters} reset={() => {
-      setFilters(initialFilters());
-      setDetail({ direction: '', factory: '' });
-    }} />
+    <FilterBar data={data} filters={filters} setFilters={setFilters} reset={() => setFilters(initialFilters())} />
     <div className="summary-grid">
       <DirectionTable rows={directionRows} index={index} scope={scope} openFactory={drill} />
       <FactoryTable rows={factories} average={average} />
@@ -66,7 +66,7 @@ function Dashboard({ data }: { data: DemoData }) {
         <div className="detail-filters">
           <SelectField label="Направление деятельности" id="detail-direction" value={detailDirection}
             onChange={(direction) => setDetail({ direction, factory: '' })}>
-            {directions.map((direction) => <option key={direction.id} value={direction.id}>{direction.name}</option>)}
+            {data.directions.map((direction) => <option key={direction.id} value={direction.id}>{direction.name}</option>)}
           </SelectField>
           <SelectField label="Завод-изготовитель" id="detail-factory" value={detailFactory}
             onChange={(factory) => setDetail({ direction: detailDirection, factory })}>
@@ -75,7 +75,7 @@ function Dashboard({ data }: { data: DemoData }) {
           </SelectField>
         </div>
       </div>
-      <ModelTable index={index} details={modelDetails} node={filters.node} showFactory={!detailFactory} />
+      <ModelTable index={index} details={modelDetails} showFactory={!detailFactory} />
     </section>
     <Records index={index} scope={scope} />
     <Methodology />

@@ -122,8 +122,8 @@ interface Breakdown {
 
 const breakdownValue = (row: Breakdown, key: string) => row[key as 'name' | 'failures' | 'costs'];
 
-export function ModelTable({ index, details, node, showFactory }: {
-  index: DataIndex; details: ReturnType<typeof detailsFor>; node: string; showFactory: boolean;
+export function ModelTable({ index, details, showFactory }: {
+  index: DataIndex; details: ReturnType<typeof detailsFor>; showFactory: boolean;
 }) {
   const [expanded, setExpanded] = useState(new Set<string>());
   const [sort, setSort] = useState<Sort>({ key: 'failures', direction: 'desc' });
@@ -135,13 +135,13 @@ export function ModelTable({ index, details, node, showFactory }: {
     return {
       id: model.id, name: model.name, factory: index.factory.get(model.factoryId)?.name,
       failures: failures.length, costs: sum(expenses),
-      nodes: model.nodes.filter((name) => !node || node === name).map((name) => ({
+      nodes: model.nodes.map((name) => ({
         id: name, name, failures: failures.filter((failure) => failure.node === name).length,
         costs: sum(expenses.filter((expense) => expense.node === name)),
       })),
       unlinked: sum(expenses.filter((expense) => !expense.node)),
     };
-  }), [details, index, node]);
+  }), [details, index]);
 
   return <div className="table-scroll model-scroll">
     <table className="data-table model-table">
