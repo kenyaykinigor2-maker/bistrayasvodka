@@ -1,8 +1,8 @@
-import { Fragment, useMemo, useState } from 'react';
+import { Fragment, useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import { count, displayDate, money, rate, sorted } from './analytics';
 import type { CellValue, DataIndex, Selection, Sort, SummaryRow } from './analytics';
-import { detailsFor, factoryRows } from './analytics';
+import { detailsFor, factoryRows, summarize } from './analytics';
 
 interface Column {
   key: string;
@@ -34,22 +34,23 @@ const summaryNumbers: Column[] = [
   { key: 'rate', label: 'Брак, %', numeric: true },
   { key: 'defective', label: 'С браком / всего', numeric: true, title: 'Количество уникальных станков с браком и всего отгруженных. Сортировка по числу станков с браком.' },
   { key: 'costPerMachine', label: 'Ремонт на станок', numeric: true, title: 'Стоимость гарантийного ремонта на один станок' },
+  { key: 'totalExpenses', label: 'Общие расходы', numeric: true, title: 'Сумма гарантийных расходов за выбранный период затрат' },
 ];
 
-const summaryValue = (row: SummaryRow, key: string) => row[key as 'name' | 'rate' | 'defective' | 'costPerMachine'];
+const summaryValue = (row: SummaryRow, key: string) =>
+  row[key as 'name' | 'rate' | 'defective' | 'costPerMachine' | 'totalExpenses'];
 
-function SummaryNumbers({ row }: { row: SummaryRow }) {
+function SummaryNumbers({ row, inlineCounts = false }: { row: SummaryRow; inlineCounts?: boolean }) {
+  const counts = <>{count.format(row.defective)} <span className="muted">/ {count.format(row.shipped)}</span></>;
   return <>
-    <td className="numeric measure">{rate(row.rate)}</td>
-    <td className="numeric tabular">{count.format(row.defective)} <span className="muted">/ {count.format(row.shipped)}</span></td>
+    <td className="numeric measure">{rate(row.rate)}{inlineCounts && <small className="row-meta">{counts}</small>}</td>
+    {!inlineCounts && <td className="numeric tabular">{counts}</td>}
     <td className="numeric tabular">{money(row.costPerMachine)}</td>
+    <td className="numeric tabular">{money(row.totalExpenses)}</td>
   </>;
 }
 
-export function DirectionTable({ rows, index, scope, openFactory }: {
-  rows: SummaryRow[]; index: DataIndex; scope: Selection; openFactory: (direction: string, factory: string) => void;
-}) {
-  const [sort, setSort] = useState<Sort>({ key: 'default', direction: 'asc' });
+function useExpandedRows() {
   const [expanded, setExpanded] = useState(new Set<string>());
   const toggle = (id: string) => setExpanded((current) => {
     const next = new Set(current);
@@ -57,6 +58,14 @@ export function DirectionTable({ rows, index, scope, openFactory }: {
     else next.add(id);
     return next;
   });
+  return { expanded, setExpanded, toggle };
+}
+
+export function DirectionTable({ rows, index, scope, openFactory }: {
+  rows: SummaryRow[]; index: DataIndex; scope: Selection; openFactory: (direction: string, factory: string) => void;
+}) {
+  const [sort, setSort] = useState<Sort>({ key: 'default', direction: 'asc' });
+  const { expanded, toggle } = useExpandedRows();
   const view = sort.key === 'default' ? rows : sorted(rows, sort, summaryValue);
   return <section className="panel summary-card" aria-labelledby="directions-heading">
     <div className="card-heading">
@@ -79,9 +88,9 @@ export function DirectionTable({ rows, index, scope, openFactory }: {
             {open && (children.length ? children.map((factory) => <tr key={factory.id} className="child-row">
               <th scope="row"><button className="row-button factory-drill" onClick={() => openFactory(row.id, factory.id)}>{factory.name}</button></th>
               <SummaryNumbers row={factory} />
-            </tr>) : <Empty columns={4}>Нет заводов по этим фильтрам</Empty>)}
+            </tr>) : <Empty columns={1 + summaryNumbers.length}>Нет заводов по этим фильтрам</Empty>)}
           </Fragment>;
-        })}{!view.length && <Empty columns={4}>Нет направлений по этим фильтрам</Empty>}</tbody>
+        })}{!view.length && <Empty columns={1 + summaryNumbers.length}>Нет направлений по этим фильтрам</Empty>}</tbody>
       </table>
     </div>
     <div className="card-note direction-note"><span className="info-icon" aria-hidden="true">i</span>
@@ -89,8 +98,12 @@ export function DirectionTable({ rows, index, scope, openFactory }: {
   </section>;
 }
 
-export function FactoryTable({ rows, average }: { rows: SummaryRow[]; average: number | null }) {
+export function FactoryTable({ rows, average, index, scope, openModel }: {
+  rows: SummaryRow[]; average: number | null; index: DataIndex; scope: Selection;
+  openModel: (direction: string, factory: string, model: string) => void;
+}) {
   const [sort, setSort] = useState<Sort>({ key: 'rate', direction: 'desc' });
+  const { expanded, toggle } = useExpandedRows();
   return <section className="panel summary-card" aria-labelledby="factories-heading">
     <div className="card-heading">
       <h2 id="factories-heading">Заводы-изготовители</h2><span className="count-pill" aria-label={`Заводов: ${rows.length}`}>{rows.length}</span>
@@ -98,12 +111,28 @@ export function FactoryTable({ rows, average }: { rows: SummaryRow[]; average: n
     <div className="table-scroll summary-scroll" tabIndex={0} aria-label="Таблица заводов-изготовителей">
       <table className="data-table summary-table factory-table">
         <Head columns={[{ key: 'name', label: 'Завод-изготовитель' }, ...summaryNumbers]} sort={sort} change={setSort} />
-        <tbody>{sorted(rows, sort, summaryValue).map((row) => <tr key={row.id} className={row.highlighted ? 'flagged' : undefined}>
-          <th scope="row"><span className="factory-name">
-            {row.highlighted && <span className="flag-icon" role="img" aria-label="В ТОП‑15 по браку и ремонт дороже среднего">!</span>}{row.name}
-          </span></th>
-          <SummaryNumbers row={row} />
-        </tr>)}{!rows.length && <Empty columns={4}>Нет заводов по этим фильтрам</Empty>}</tbody>
+        <tbody>{sorted(rows, sort, summaryValue).map((row) => {
+          const open = expanded.has(row.id);
+          const models = open ? scope.models.filter((model) => model.factoryId === row.id).map((model) => ({
+            ...model, ...summarize(index, scope, [model.id]),
+          })) : [];
+          return <Fragment key={row.id}>
+            <tr className={row.highlighted ? 'flagged' : open ? 'open-row' : undefined}>
+              <th scope="row"><button className="row-button" aria-expanded={open} onClick={() => toggle(row.id)}>
+                <i className={`chevron row-chevron ${open ? 'is-open' : ''}`} aria-hidden="true" />
+                {row.highlighted && <span className="flag-icon" role="img" aria-label="В ТОП‑15 по браку и ремонт дороже среднего">!</span>}
+                {row.name}
+              </button></th>
+              <SummaryNumbers row={row} />
+            </tr>
+            {open && sorted(models, sort, summaryValue).map((model) => <tr key={model.id} className="child-row">
+              <th scope="row"><button className="row-button factory-drill" onClick={() => openModel(model.directionId, row.id, model.id)}>
+                <span>{model.name}<small className="row-meta">{index.direction.get(model.directionId)?.name}</small></span>
+              </button></th>
+              <SummaryNumbers row={model} />
+            </tr>)}
+          </Fragment>;
+        })}{!rows.length && <Empty columns={1 + summaryNumbers.length}>Нет заводов по этим фильтрам</Empty>}</tbody>
       </table>
     </div>
     <div className="card-note factory-note">
@@ -113,67 +142,54 @@ export function FactoryTable({ rows, average }: { rows: SummaryRow[]; average: n
   </section>;
 }
 
-interface Breakdown {
-  id: string;
-  name: string;
-  failures: number;
-  costs: number;
-}
+const modelColumns: Column[] = [
+  { key: 'name', label: 'Модель / узел' },
+  summaryNumbers[0],
+  { key: 'costPerMachine', label: 'Ремонт на станок / узел', numeric: true },
+  summaryNumbers[3],
+];
 
-const breakdownValue = (row: Breakdown, key: string) => row[key as 'name' | 'failures' | 'costs'];
-
-export function ModelTable({ index, details, showFactory }: {
-  index: DataIndex; details: ReturnType<typeof detailsFor>; showFactory: boolean;
+export function ModelTable({ index, details, showFactory, requestedModel }: {
+  index: DataIndex; details: ReturnType<typeof detailsFor>; showFactory: boolean; requestedModel?: { id: string };
 }) {
-  const [expanded, setExpanded] = useState(new Set<string>());
-  const [sort, setSort] = useState<Sort>({ key: 'failures', direction: 'desc' });
+  const { expanded, setExpanded, toggle } = useExpandedRows();
+  const [sort, setSort] = useState<Sort>({ key: 'rate', direction: 'desc' });
+  useEffect(() => {
+    if (requestedModel) setExpanded((current) => new Set(current).add(requestedModel.id));
+  }, [requestedModel, setExpanded]);
 
-  const modelRows = useMemo(() => details.models.map((model) => {
-    const failures = details.failures.filter((failure) => index.machine.get(failure.serial)?.modelId === model.id);
-    const expenses = details.expenses.filter((expense) => index.machine.get(expense.serial)?.modelId === model.id);
-    const sum = (rows: typeof expenses) => rows.reduce((total, item) => total + item.amount, 0);
-    return {
-      id: model.id, name: model.name, factory: index.factory.get(model.factoryId)?.name,
-      failures: failures.length, costs: sum(expenses),
-      nodes: model.nodes.map((name) => ({
-        id: name, name, failures: failures.filter((failure) => failure.node === name).length,
-        costs: sum(expenses.filter((expense) => expense.node === name)),
-      })),
-      unlinked: sum(expenses.filter((expense) => !expense.node)),
-    };
-  }), [details, index]);
+  const modelRows = useMemo(() => details.models.map((model) => ({
+    ...model, factory: index.factory.get(model.factoryId)?.name, ...summarize(index, details, [model.id]),
+  })), [details, index]);
 
-  return <div className="table-scroll model-scroll">
+  return <div className="table-scroll model-scroll" tabIndex={0} aria-label="Таблица моделей и узлов">
     <table className="data-table model-table">
-      <Head columns={[{ key: 'name', label: 'Модель / узел' }, { key: 'failures', label: 'Количество поломок', numeric: true },
-        { key: 'costs', label: 'Гарантийные расходы', numeric: true }]} sort={sort} change={setSort} />
-      <tbody>{sorted(modelRows, sort, breakdownValue).map((row) => {
+      <Head columns={modelColumns} sort={sort} change={setSort} />
+      <tbody>{sorted(modelRows, sort, summaryValue).map((row) => {
         const open = expanded.has(row.id);
+        const nodes = open ? row.nodes.map((name) => ({
+          id: name, name, ...summarize(index, details, [row.id], name),
+        })) : [];
+        const unlinked = open ? details.expenses.filter((expense) => expense.node === null &&
+          index.machine.get(expense.serial)?.modelId === row.id).reduce((total, expense) => total + expense.amount, 0) : 0;
         return <Fragment key={row.id}>
           <tr className={open ? 'open-row' : undefined}>
-            <th scope="row"><button className="row-button model-button" aria-expanded={open} onClick={() => setExpanded((current) => {
-              const next = new Set(current);
-              if (next.has(row.id)) next.delete(row.id);
-              else next.add(row.id);
-              return next;
-            })}>
+            <th scope="row"><button className="row-button model-button" aria-expanded={open} onClick={() => toggle(row.id)}>
               <i className={`chevron row-chevron ${open ? 'is-open' : ''}`} aria-hidden="true" />
               <span>{row.name}{showFactory && <small>{row.factory}</small>}</span>
             </button></th>
-            <td className="numeric measure">{count.format(row.failures)}</td>
-            <td className="numeric tabular">{money(row.costs)}</td>
+            <SummaryNumbers row={row} inlineCounts />
           </tr>
-          {open && sorted(row.nodes, sort, breakdownValue).map((component) => <tr className="child-row" key={component.id}>
+          {sorted(nodes, sort, summaryValue).map((component) => <tr className="child-row" key={component.id}>
             <th className="node-name" scope="row">{component.name}</th>
-            <td className="numeric">{count.format(component.failures)}</td>
-            <td className="numeric">{money(component.costs)}</td>
+            <SummaryNumbers row={component} inlineCounts />
           </tr>)}
-          {open && row.unlinked > 0 && <tr className="child-row unlinked-row">
+          {unlinked !== 0 && <tr className="child-row unlinked-row">
             <th className="node-name" scope="row">Без привязки к узлу <small>учтено в сумме модели</small></th>
-            <td className="numeric">—</td><td className="numeric">{money(row.unlinked)}</td>
+            <td className="numeric">—</td><td className="numeric">—</td><td className="numeric">{money(unlinked)}</td>
           </tr>}
         </Fragment>;
-      })}{!modelRows.length && <Empty columns={3}>Нет моделей по этим фильтрам</Empty>}</tbody>
+      })}{!modelRows.length && <Empty columns={modelColumns.length}>Нет моделей по этим фильтрам</Empty>}</tbody>
     </table>
   </div>;
 }

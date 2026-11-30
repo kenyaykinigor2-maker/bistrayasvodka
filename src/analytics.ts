@@ -129,20 +129,23 @@ export interface Metrics {
   defective: number;
   rate: number | null;
   costPerMachine: number | null;
+  totalExpenses: number;
 }
 
-export function summarize(index: DataIndex, source: Selection, modelIds: Iterable<string>): Metrics {
+export function summarize(index: DataIndex, source: Selection, modelIds: Iterable<string>, node?: string): Metrics {
   const ids = new Set(modelIds);
   const includes = (serial: string) => ids.has(index.machine.get(serial)?.modelId ?? '');
   const shipped = new Set(source.shipped.filter((machine) => ids.has(machine.modelId)).map((machine) => machine.serial)).size;
-  const defective = new Set(source.failures.filter((failure) => failure.confirmed && includes(failure.serial))
+  const defective = new Set(source.failures.filter((failure) =>
+    failure.confirmed && includes(failure.serial) && (node === undefined || failure.node === node))
     .map((failure) => failure.serial)).size;
-  const costs = source.expenses.filter((expense) => includes(expense.serial));
+  const costs = source.expenses.filter((expense) => includes(expense.serial) && (node === undefined || expense.node === node));
   const repaired = new Set(costs.map((expense) => expense.serial)).size;
+  const totalExpenses = costs.reduce((total, expense) => total + expense.amount, 0);
   return {
-    shipped, defective,
+    shipped, defective, totalExpenses,
     rate: shipped ? defective / shipped * 100 : null,
-    costPerMachine: repaired ? costs.reduce((total, expense) => total + expense.amount, 0) / repaired : null,
+    costPerMachine: repaired ? totalExpenses / repaired : null,
   };
 }
 
@@ -181,9 +184,10 @@ export function detailsFor(index: DataIndex, source: Selection, direction: strin
   const models = source.models.filter((model) => model.directionId === direction && (!factory || model.factoryId === factory));
   const modelIds = new Set(models.map((model) => model.id));
   const includes = (serial: string) => modelIds.has(index.machine.get(serial)?.modelId ?? '');
+  const shipped = source.shipped.filter((machine) => modelIds.has(machine.modelId));
   const failures = source.failures.filter((failure) => includes(failure.serial));
   const expenses = source.expenses.filter((expense) => includes(expense.serial));
-  return { models, failures, expenses };
+  return { models, shipped, failures, expenses };
 }
 
 export type Sort = { key: string; direction: 'asc' | 'desc' };

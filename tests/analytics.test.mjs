@@ -35,6 +35,7 @@ test('станки с повторными поломками учитывают
   const duplicatedShipment = { ...scope, shipped: [...scope.shipped, scope.shipped[0]] };
   assert.equal(summarize(index, duplicatedShipment, data.models.map((model) => model.id)).shipped, metrics.shipped);
   const expense = scope.expenses.reduce((sum, record) => sum + record.amount, 0);
+  assert.equal(metrics.totalExpenses, expense);
   assert.equal(metrics.costPerMachine, expense / new Set(scope.expenses.map((record) => record.serial)).size);
 });
 
@@ -74,4 +75,12 @@ test('расходы без узла входят в итог модели и и
   const specific = selection(index, { ...defaults, model: model.id, node: model.nodes[0] });
   assert.ok(specific.expenses.every((row) => row.node === model.nodes[0]));
   assert.ok(!specific.expenses.some((row) => row.id === expense.id));
+  const metrics = summarize(index, scope, [model.id]);
+  const forNode = summarize(index, scope, [model.id], model.nodes[0]);
+  assert.deepEqual(forNode, summarize(index, specific, [model.id]));
+  assert.equal(forNode.shipped, metrics.shipped);
+  const repaired = new Set(specific.expenses.map((row) => row.serial)).size;
+  const total = specific.expenses.reduce((sum, row) => sum + row.amount, 0);
+  assert.equal(forNode.totalExpenses, total);
+  assert.equal(forNode.costPerMachine, repaired ? total / repaired : null);
 });

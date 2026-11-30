@@ -10,8 +10,8 @@ function Methodology() {
   return <details className="methodology">
     <summary><i className="chevron row-chevron" aria-hidden="true" />Как рассчитаны показатели</summary>
     <ul>
-      <li><strong>Процент брака.</strong> Станки с подтверждённым заводским дефектом в выбранном периоде делятся на станки, отгруженные к концу этого периода. При выборе узла учитываются модели, в которых он есть. Повторные поломки одного станка считаются отдельно в таблице моделей.</li>
-      <li><strong>Ремонт на станок.</strong> Гарантийные расходы по дате затрат делятся на число разных станков, по которым в этом периоде учтены расходы на завершённый гарантийный ремонт. Дата поломки этот показатель не ограничивает.</li>
+      <li><strong>Процент брака.</strong> Уникальные станки с подтверждённым заводским дефектом в выбранном периоде делятся на станки, отгруженные к концу этого периода. В строке узла учитываются дефекты этого узла и станки, на которых он установлен.</li>
+      <li><strong>Ремонт на станок или узел.</strong> Общие гарантийные расходы по дате затрат делятся на число разных станков, по которым в этом периоде учтены расходы на завершённый гарантийный ремонт. Для узла учитываются только адресно привязанные расходы. Дата поломки этот показатель не ограничивает.</li>
       <li><strong>Среднее по заводам.</strong> Среднее арифметическое доступных показателей по заводам. Верхний выбор заводов не меняет базу сравнения. Остальные верхние фильтры применяются. При равном проценте брака места в ТОП‑15 определяются по названию завода. Сравнение проводится до округления.</li>
       <li><strong>Модели и узлы.</strong> Из верхних фильтров к блоку применяются только период поломок и период затрат. Направление и завод выбираются в самом блоке.</li>
       <li><strong>Расходы без узла.</strong> Сумма учитывается на уровне модели. При выборе узла в верхнем фильтре сводные таблицы и отдельные записи учитывают расходы с явной привязкой к этому узлу.</li>
@@ -22,7 +22,7 @@ function Methodology() {
 
 function Dashboard({ data }: { data: DemoData }) {
   const [filters, setFilters] = useState<Filters>(initialFilters);
-  const [detail, setDetail] = useState({ direction: '', factory: '' });
+  const [detail, setDetail] = useState<{ direction: string; factory: string; model?: { id: string } }>({ direction: '', factory: '' });
   const detailCard = useRef<HTMLElement>(null);
   const detailHeading = useRef<HTMLHeadingElement>(null);
   const index = useMemo(() => createIndex(data), [data]);
@@ -47,8 +47,8 @@ function Dashboard({ data }: { data: DemoData }) {
   const modelDetails = useMemo(() => detailsFor(index, detailScope, detailDirection, detailFactory),
     [index, detailScope, detailDirection, detailFactory]);
 
-  const drill = (direction: string, factory: string) => {
-    setDetail({ direction, factory });
+  const drill = (direction: string, factory: string, model?: string) => {
+    setDetail({ direction, factory, model: model ? { id: model } : undefined });
     detailHeading.current?.focus({ preventScroll: true });
     detailCard.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
@@ -57,7 +57,7 @@ function Dashboard({ data }: { data: DemoData }) {
     <FilterBar data={data} filters={filters} setFilters={setFilters} reset={() => setFilters(initialFilters())} />
     <div className="summary-grid">
       <DirectionTable rows={directionRows} index={index} scope={scope} openFactory={drill} />
-      <FactoryTable rows={factories} average={average} />
+      <FactoryTable rows={factories} average={average} index={index} scope={scope} openModel={drill} />
     </div>
     <section className="panel details-card" aria-labelledby="models-heading" ref={detailCard}>
       <div className="card-heading detail-heading">
@@ -75,7 +75,7 @@ function Dashboard({ data }: { data: DemoData }) {
           </SelectField>
         </div>
       </div>
-      <ModelTable index={index} details={modelDetails} showFactory={!detailFactory} />
+      <ModelTable index={index} details={modelDetails} showFactory={!detailFactory} requestedModel={detail.model} />
     </section>
     <Records index={index} scope={scope} />
     <Methodology />
